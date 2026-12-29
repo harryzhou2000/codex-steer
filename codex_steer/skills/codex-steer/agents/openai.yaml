@@ -1,0 +1,4 @@
+interface:
+  display_name: "Codex Steer"
+  short_description: "Steer a live Codex turn or queue a follow-up"
+  default_prompt: "Use $codex-steer to send my follow-up to the specified Codex thread and report the delivery receipt."

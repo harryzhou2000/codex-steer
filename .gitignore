@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.sqlite*
+*.log
+.ruff_cache/
+.pytest_cache/
+.venv/
+.build/
+build/
+dist/
+
+# In-place upgrades may keep the two legacy hook files available for rollback.
+/store.py
+/steer_hook.py

@@ -1,0 +1,3 @@
+include tools/package_release.py steer.py codex-steer.cmd
+include docs/integration.md
+recursive-include tests *.py
