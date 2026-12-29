@@ -182,11 +182,14 @@ def build_parser():
 
 def sessions(db, args):
     candidates = {}
-    for row in db.execute("SELECT * FROM sessions ORDER BY updated_at_ms DESC"):
-        candidates[row["session_id"]] = dict(row)
+    for old in db.execute("SELECT * FROM sessions ORDER BY updated_at_ms DESC").fetchall():
+        row = liveness.reconcile(db, old)
+        if row:
+            candidates[row["session_id"]] = dict(row)
     if not args.hooks_only:
-        for row in liveness.recent(args.limit * 2):
-            candidates.setdefault(row["session_id"], row)
+        for row in liveness.recent(args.limit, args.include_subagents):
+            current = candidates.setdefault(row["session_id"], row)
+            current["updated_at_ms"] = max(current["updated_at_ms"], row["updated_at_ms"])
     output = []
     for r in sorted(candidates.values(), key=lambda r: -r["updated_at_ms"]):
         sid = r["session_id"]
@@ -205,6 +208,7 @@ def sessions(db, args):
                 "activity": state.source,
                 "role": "subagent" if r["is_subagent"] else "root" if r["role_known"] else "unknown",
                 "turn": state.turn,
+                "turn_id": state.turn,
                 "updated_at_ms": r["updated_at_ms"],
             }
         )

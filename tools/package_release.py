@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from codex_steer import __version__  # noqa: E402
 from codex_steer.install import RUNTIME, skill_files, zipapp  # noqa: E402
 
 
@@ -79,8 +80,8 @@ def main():
     files = [
         archive,
         dist / "codex-steer-skill.zip",
-        *dist.glob("codex_steer-*.whl"),
-        *dist.glob("codex_steer-*.tar.gz"),
+        dist / f"codex_steer-{__version__}-py3-none-any.whl",
+        dist / f"codex_steer-{__version__}.tar.gz",
     ]
     if options.windows:
         files.append(dist / "codex-steer-windows-x64.zip")

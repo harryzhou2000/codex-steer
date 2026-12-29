@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from codex_steer import install
@@ -51,7 +52,7 @@ class ProcessTests(unittest.TestCase):
         }
         return self.cli_run("hook", stdin=json.dumps(payload).encode())
 
-    def start(self):
+    def start(self, timeout=10):
         self.event()
         p = subprocess.Popen(
             [
@@ -62,7 +63,7 @@ class ProcessTests(unittest.TestCase):
                 "--poll",
                 ".03",
                 "--timeout",
-                "10",
+                str(timeout),
                 "--json",
                 "--message",
                 TEXT,
@@ -99,6 +100,62 @@ class ProcessTests(unittest.TestCase):
         out, err = p.communicate(timeout=5)
         self.assertEqual(0, p.returncode, err)
         self.assertEqual("hook", json.loads(out)["route"])
+        self.assertFalse((self.root / "args.json").exists())
+
+    def test_shared_id_while_sender_polls_across_processes(self):
+        folder = self.root / "sessions/2026/12/29"
+        folder.mkdir(parents=True)
+
+        def transcript(thread, turn):
+            meta = dict(id=thread, session_id="root", source="cli", cwd=str(self.root))
+            if thread != "root":
+                meta.update(
+                    thread_source="subagent",
+                    parent_thread_id="root",
+                    source={"subagent": {"thread_spawn": {"parent_thread_id": "root"}}},
+                )
+            path = folder / f"rollout-date-{thread}.jsonl"
+            path.write_text(
+                json.dumps(dict(type="session_meta", payload=meta))
+                + "\n"
+                + json.dumps(dict(type="event_msg", payload=dict(type="task_started", turn_id=turn)))
+                + "\n"
+            )
+            return dict(
+                session_id="root", turn_id=turn, transcript_path=str(path), tool_name="view_image"
+            )
+
+        def fire(payload, event):
+            return self.cli_run("hook", stdin=json.dumps(dict(payload, hook_event_name=event)).encode())
+
+        def child(i):
+            payload = transcript(f"child-{i}", f"other-{i}")
+            if i:
+                payload.update(agent_id=f"child-{i}", agent_type="default")
+            for name in ("PreToolUse", "PostToolUse", "Stop"):
+                self.assertEqual({}, fire(payload, name))
+
+        root = transcript("root", "t")
+        p = self.start(timeout=40)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(child, range(4)))
+        sessions = self.cli_run("sessions", "--json")["sessions"]
+        self.assertEqual(
+            [("root", "root", True, "t")],
+            [(r["thread"], r["role"], r["live"], r["turn_id"]) for r in sessions],
+        )
+        self.assertIsNone(p.poll())
+        pending = self.cli_run("pending", "--json")["messages"]
+        self.assertEqual(["t"], [r["target_turn_id"] for r in pending])
+        self.assertTrue(
+            fire(root, "PostToolUse")["hookSpecificOutput"]["additionalContext"].endswith(TEXT)
+        )
+        out, err = p.communicate(timeout=6)
+        self.assertEqual(0, p.returncode, (out, err))
+        receipt = json.loads(out)
+        self.assertEqual(("hook", "root", "t"), (receipt["route"], receipt["thread"], receipt["turn"]))
+        self.assertEqual([], self.cli_run("pending", "--json")["messages"])
+        self.assertEqual({}, fire(root, "Stop"))
         self.assertFalse((self.root / "args.json").exists())
 
     def test_idle_utf8_stdin_native_argv_and_no_duplicate(self):

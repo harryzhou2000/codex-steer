@@ -15,7 +15,8 @@ Run `codex-steer doctor --json` before relying on a hook. A ready result means C
 
 ## Target and send
 
-- Use `codex-steer sessions --json` for thread IDs. Prefer a verified exact ID. If several sessions match the request, clarify the intended target. A workspace selector only resolves known root threads. Use an explicit ID to target a subagent.
+- Use `codex-steer sessions --json` for thread IDs. Check `role`, `live` and `turn_id` (also `turn`). Prefer a verified exact ID. If several sessions match the request, clarify the intended target. A workspace selector only resolves known root threads.
+- Subagents can share the root’s hook session ID. Ignore their `noop` events when checking the root turn. Only hosts with distinct hook session IDs support explicit child hook delivery. Never substitute a parent for a requested child.
 - For a follow-up now, run `codex-steer send --session ID --stdin --json`. Supply the exact UTF-8 bytes to the process. For multiline input from a shell, a private UTF-8 file and `--message-file PATH` avoid quoting and newline changes. Avoid printing private prompts or passing them through a batch command.
 - Send already chooses the hook or the native queue. Let it finish. Add `--urgent` only if the user intends to deny the next pending tool call. It cannot stop a tool already running.
 - For queue-only delivery, use `codex-steer queue --thread ID --stdin --json`. For an explicit wake, use `codex-steer wake --thread ID --stdin --json`. Never send a second copy just because the first is waiting.

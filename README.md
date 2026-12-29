@@ -72,11 +72,22 @@ Use a real thread ID for automatic delivery. `steer` is an alias for `send`. The
 | `pending --all` and `events` | Inspect inbox receipts and recent hook activity. Pending output contains message text. |
 | `cancel ID` | Cancel one still-pending hook message. `--all-pending` applies to the entire local inbox. |
 
+### Roots and concurrent subagents
+
+Use the root thread ID from `codex-steer sessions --json`. Check `role`, `live` and `turn_id` (also returned as `turn`). An active root stays listed while its workers use tools.
+
+Codex can give every hook in a tree the same `session_id`. A worker has its own `agent_id`, `turn_id` and transcript. In that transcript, `session_meta.payload.id` identifies the worker and `session_meta.payload.session_id` can refer to the root. The hook checks the incoming identity before updating a heartbeat, claiming messages or changing Stop counters. A worker borrowing the root ID produces `{}` and a `noop` event, even for urgent or unpinned input. Raw event IDs can therefore still interleave. Use `sessions` for the active turn.
+
+`sessions --include-subagents` can show child transcripts. Hook delivery to an explicit child ID or through `--all --include-subagents` requires a host that gives the child its own hook session ID. Shared-ID child hooks stay inactive.
+
+Version 0.2.1 can recover a root mislabeled by 0.2.0 when listing or probing it. Recovery checks the root transcript and clears stale worker fields in the steering database. It preserves previous receipts and never replays cancelled messages.
+
 ### Delivery guarantees
 
 - SessionStart and UserPromptSubmit register activity. PostToolUse emits `additionalContext`. Urgent steering can also deny a pending tool in PreToolUse. Stop can block finalization with the steering text when no eligible tool runs. Repeated Stop continuations are capped at five by default.
 - Active turns are identified from hook heartbeats and local rollout lifecycle events. A terminal marker or a completed Stop ends the live window. A blocked Stop continues it. `--idle-secs` controls heartbeat freshness, normally 30 seconds. A matching unclosed task can stay active through long calls. Rollouts with no updates for six hours lose this override.
-- A live send binds to the observed turn ID when available. If the turn ends before consumption, the sender checks again inside a SQLite write transaction. Only a successful conditional transition from pending to cancelled permits one native fallback. An existing claim or manual cancellation prevents the wake.
+- Each rollout lookup reads at most 512 KiB at the head for identity and 8 MiB at the tail for activity. The root’s active `task_started` takes priority over a conflicting heartbeat. For longer turns, recent token or item records with the exact thread ID can supply the active turn when the start marker has left the window.
+- A live send to a specific thread requires a turn ID. A genuine change to another active turn cancels the old steer. If the turn ends before consumption, the sender checks again inside a SQLite write transaction. Only a successful conditional transition from pending to cancelled permits one native fallback. An existing claim or manual cancellation prevents the wake.
 - `--timeout` defaults to 60 seconds. `--poll` defaults to 0.25 seconds. Interrupting the sender cancels a pending row. Expiration and sender-process checks also protect against abrupt exits. Keep the SQLite store on the same host as the hooks.
 - A receipt records hook output or queue acceptance. It cannot confirm that a model followed the instruction. A queue warning can mean the message was stored but the resume failed. A connection failure after handoff can leave delivery uncertain. Inspect the thread before retrying. The hook inbox and native queue cannot share an atomic commit.
 
@@ -101,3 +112,5 @@ python tools/package_release.py
 ```
 
 On a Windows x64 Python installation with PyInstaller 6, add `--windows` to the last command to produce the portable Windows ZIP. `--no-isolation` uses preinstalled build dependencies. Artifacts and SHA-256 checksums are written to `dist/`. Tests use temporary homes and fake native queue processes. Set `STEER_TEST_EXE` to an extracted Windows executable to run the process tests against that binary.
+
+The shared-session tests interleave four workers with one root, including separate hook processes while the sender polls. They check the target turn, pending state, root-only receipt, stale row recovery, real turn changes and read limits on a simulated 7 GiB file.

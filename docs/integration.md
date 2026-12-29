@@ -19,6 +19,10 @@ The Windows ZIP includes a versioned runtime beside the EXE. Keep the folder int
 
 A trust check starts a short-lived Codex stdio server and reads `hooks/list`. It creates no thread and grants no permissions. The five checks expect the installed commands, supported matchers, enabled status and a trusted result. A different client may need a restart before using new hooks.
 
+## Identifying the root turn
+
+In `sessions --json`, use `thread` to target the root and `turn_id` (also returned as `turn`) to display its current turn. The sender resolves the active turn again when submitting. A receipt’s `thread` and `turn` identify the actual delivery. Never infer a turn change by taking the latest `events` row for a session ID. Codex subagent hooks can report the parent session ID with different agent and turn IDs. These events are recorded as `noop` and cannot claim parent input. A genuine root turn change still returns exit 4.
+
 ## Send without shell interpolation
 
 Use one invocation per user action. Construct argv locally, send the message bytes as UTF-8, close stdin, then read stdout and stderr through process exit. Use an SSH channel without a PTY. For hosts that require a shell, quote the executable and validated thread ID for the remote shell, and keep message text out of the command string. Batch files and shell variables can truncate or reinterpret multiline prompts.

@@ -144,6 +144,27 @@ def session(db, session_id):
     return db.execute("SELECT * FROM sessions WHERE session_id=?", (session_id,)).fetchone()
 
 
+def restore_root(db, old, path, cwd, turn):
+    """Discard a pre-0.2.1 child heartbeat only if it hasn't changed since inspection."""
+    db.execute(
+        """UPDATE sessions SET transcript_path=?,cwd=?,cwd_norm=?,is_subagent=0,role_known=1,
+           parent_thread_id=NULL,agent_label=NULL,model='',last_turn_id=?,last_event='',
+           last_tool_name='',last_action='',stop_blocks_count=0,stop_blocks_turn_id=''
+           WHERE session_id=? AND transcript_path=? AND updated_at_ms=? AND last_turn_id=?""",
+        (
+            str(path),
+            cwd,
+            normalize_cwd(cwd),
+            turn,
+            old["session_id"],
+            old["transcript_path"],
+            old["updated_at_ms"],
+            old["last_turn_id"],
+        ),
+    )
+    return session(db, old["session_id"])
+
+
 def message(db, message_id):
     return db.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
 
@@ -285,10 +306,8 @@ def heartbeat(db, *, sid, cwd, model, path, is_sub, known, parent, label, turn, 
              cwd_norm=coalesce(nullif(excluded.cwd_norm,''),cwd_norm),
              model=coalesce(nullif(excluded.model,''),model),
              transcript_path=coalesce(nullif(excluded.transcript_path,''),transcript_path),
-             is_subagent=max(is_subagent,excluded.is_subagent),
-             role_known=max(role_known,excluded.role_known),
-             parent_thread_id=coalesce(excluded.parent_thread_id,parent_thread_id),
-             agent_label=coalesce(excluded.agent_label,agent_label),
+             is_subagent=excluded.is_subagent,role_known=excluded.role_known,
+             parent_thread_id=excluded.parent_thread_id,agent_label=excluded.agent_label,
              last_turn_id=excluded.last_turn_id,last_event=excluded.last_event,
              last_tool_name=excluded.last_tool_name,last_action=excluded.last_action,
              updated_at_ms=excluded.updated_at_ms""",

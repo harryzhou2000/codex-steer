@@ -256,8 +256,13 @@ class DeliveryTest(unittest.TestCase):
 
     def test_new_turn_cannot_claim_previous_steer(self):
         self.event()
+
+        def new_turn(_):
+            self.marker("task_started", turn="new")
+            self.assertEqual({}, self.event(turn="new"))
+
         with self.assertRaisesRegex(delivery.Cancelled, "different turn"):
-            self.send(report=lambda _: self.event(turn="new"))
+            self.send(report=new_turn)
         self.assertEqual("cancelled", self.last()["status"])
         self.queue.assert_not_called()
 
@@ -307,6 +312,8 @@ class DeliveryTest(unittest.TestCase):
 
     def test_cwd_does_not_guess_between_roots(self):
         self.event()
+        self.path = self.path.with_name("rollout-date-other.jsonl")
+        self.log({"type": "session_meta", "payload": {"id": "other", "source": "cli"}})
         self.event(sid="other", is_subagent=False)
         with self.assertRaisesRegex(ValueError, "2 matching"):
             self.send(session=None, cwd=self.cwd)

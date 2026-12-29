@@ -90,6 +90,8 @@ def send(
     initial = probe(db) if probe else liveness.Activity(True)
     if not initial.live:
         return wake(initial)
+    if session and not initial.turn:
+        raise ValueError("Cannot confirm the active turn ID. Check the thread before resending.")
 
     reason = "sender aborted"
     try:
@@ -102,7 +104,7 @@ def send(
                 target_value=session or "*",
                 priority="urgent" if urgent else "normal",
                 include_subagents=include_subagents,
-                root_only=bool(cwd),
+                root_only=bool(cwd or initial.root),
                 text=text,
                 turn_id=initial.turn,
                 expires_at_ms=expires,

@@ -48,19 +48,68 @@ def response(event, rows):
     }
 
 
-def _role(payload, path, sid, prior):
-    sub, known, parent, label = liveness.role(payload)
-    # SessionStart's "source": "startup"/"resume" says nothing about the agent.
-    known = sub or payload.get("is_subagent") is False
-    if prior:
-        sub = sub or bool(prior["is_subagent"])
-        known = known or bool(prior["role_known"])
-    if path and (not prior or not prior["role_known"] or path != prior["transcript_path"]):
-        meta = liveness.metadata(Path(path), sid)
-        is_sub, identified, meta_parent, meta_label = liveness.role(meta)
-        sub, known = sub or is_sub, known or identified
-        parent, label = parent or meta_parent, label or meta_label
-    return sub, known, parent, label
+def _identity(payload, sid, prior):
+    """Return only the owner of this session ID, never a child borrowing it."""
+    agent = payload.get("agent_id")
+    thread = payload.get("thread_id")
+    if (agent and agent != sid) or (thread and thread != sid):
+        return None
+    declared_sub, _, parent, label = liveness.role(payload)
+    raw = payload.get("transcript_path")
+    if declared_sub and (not raw or parent == sid):
+        return None
+    # Check the incoming transcript before considering any cached role or path.
+    previous = prior["transcript_path"] if prior else ""
+    if not raw and prior and not prior["is_subagent"]:
+        raw = previous
+    path = Path(raw) if raw else liveness.rollout_for(sid)
+    name = liveness.filename_id(path) if path else ""
+    if name and name != sid:
+        return None
+    meta = liveness.metadata(path) if path else {}
+    owner = liveness.thread_id(meta)
+    if owner and owner != sid:
+        return None
+    if path and not (owner or name):
+        return None  # no trustworthy identity yet, e.g. a file still being created
+    sub, known, meta_parent, meta_label = liveness.role(meta)
+    if declared_sub or sub:
+        # Older hosts can give a child an independent session ID. Preserve
+        # explicit targeting only when its own metadata proves that identity.
+        if not (
+            sub and (meta.get("id") or meta.get("thread_id")) == sid and (meta_parent or parent) != sid
+        ):
+            return None
+        if prior and prior["role_known"] and not prior["is_subagent"]:
+            return None
+        return str(path), True, True, meta_parent or parent, meta_label or label
+    if prior and prior["is_subagent"] and not (known and owner == sid):
+        return None
+    # SessionStart's "source": "startup"/"resume" is not an agent role.
+    known = known or payload.get("is_subagent") is False or bool(prior and prior["role_known"])
+    return str(path or ""), False, known, None, None
+
+
+def _matches_turn(db, sid, prior, path, event, turn):
+    if event == "SessionStart":
+        return True
+    if not turn:
+        return False  # never borrow the last turn for an unidentifiable hook
+    last = prior["last_turn_id"] if prior and prior["transcript_path"] == path else ""
+    if (
+        last == turn
+        and not db.execute("SELECT 1 FROM messages WHERE status='pending' LIMIT 1").fetchone()
+    ):
+        return True
+    mark = liveness.marker(Path(path), sid) if path else None
+    if mark and mark[1]:
+        if mark[0] in liveness.STARTS:
+            return mark[1] == turn
+        if mark[1] == turn:
+            return False
+    # Do not treat a lone foreign tool event as a new turn. A real prompt
+    # can precede the rollout flush, and hosts may start tracking mid-turn.
+    return not last or turn == last or event == "UserPromptSubmit"
 
 
 def handle_payload(payload, *, emit=None):
@@ -77,10 +126,14 @@ def handle_payload(payload, *, emit=None):
     with closing(store.connect()) as db, store.transaction(db):
         prior = store.session(db, sid)
         cwd = str(payload.get("cwd") or (prior["cwd"] if prior else ""))
-        path = str(payload.get("transcript_path") or (prior["transcript_path"] if prior else ""))
-        sub, known, parent, label = _role(payload, path, sid, prior)
-        if event in ("PreToolUse", "PostToolUse", "Stop") and not turn and prior:
-            turn = prior["last_turn_id"]
+        identity = _identity(payload, sid, prior)
+        if identity is None or not _matches_turn(db, sid, prior, identity[0], event, turn):
+            elapsed = int((time.monotonic() - start) * 1000)
+            store.record_event(db, sid, turn, cwd, event, tool, "noop", [], elapsed)
+            if emit:
+                emit({})
+            return {}
+        path, sub, known, parent, label = identity
         store.reap(db)
         root = known and not sub
         context = dict(sid=sid, turn=turn, cwd=cwd, root=root)
