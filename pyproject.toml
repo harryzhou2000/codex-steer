@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codex-steer"
-version = "0.2.1"
+version = "0.2.2"
 description = "Deliver local Codex steering through lifecycle hooks or the native thread queue"
 readme = "README.md"
 requires-python = ">=3.10"

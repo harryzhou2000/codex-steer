@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from codex_steer import install, store
+from codex_steer import install, native, store
 from codex_steer.hook import EVENTS
 
 
@@ -24,6 +24,37 @@ class Installation(unittest.TestCase):
         env = patch.dict(os.environ, CODEX_HOME=str(self.home), CODEX_STEER_DIR=str(self.home / "steer"))
         env.start()
         self.addCleanup(env.stop)
+
+    def test_ssh_inaccessible_managed_binary_uses_native_path_before_launch(self):
+        blocked = OSError("untrusted mount point")
+        blocked.winerror = 448
+        with (
+            patch.object(Path, "is_file", side_effect=[blocked, True]),
+            patch.object(shutil, "which", return_value=sys.executable),
+        ):
+            self.assertEqual(str(Path(sys.executable).absolute()), native.binary())
+        with (
+            patch.object(Path, "is_file", side_effect=blocked),
+            patch.object(shutil, "which", return_value=None),
+        ):
+            with self.assertRaises(OSError) as error:
+                native.binary("explicit.exe")
+            self.assertIs(blocked, error.exception)
+
+    @unittest.skipUnless(os.name == "nt", "Windows npm layout")
+    def test_windows_ssh_uses_npm_native_exe_without_executing_cmd(self):
+        shim = self.home / "codex.cmd"
+        binary = (
+            self.home
+            / "node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+        )
+        binary.parent.mkdir(parents=True)
+        binary.touch()
+        with (
+            patch.object(Path, "is_file", side_effect=[PermissionError(), True]),
+            patch.object(shutil, "which", side_effect=[None, str(shim)]),
+        ):
+            self.assertEqual(str(binary), native.binary())
 
     def test_install_legacy_mixed_entries_backup_idempotent_uninstall(self):
         keep = {"type": "command", "command": "echo codex-steer", "statusMessage": "other"}

@@ -18,7 +18,16 @@ def binary(explicit=None):
     else:
         name = "codex.exe" if os.name == "nt" else "codex"
         managed = store.get_codex_home() / "packages/app-server-daemon/current/bin" / name
-        exe = str(managed) if managed.is_file() else shutil.which(name)
+        # An OpenSSH logon can see the managed "current" junction but fail
+        # even to stat through it (WinError 448). Fall back during discovery
+        # only, before a queue request could have been submitted.
+        try:
+            if managed.is_file():
+                return str(managed.absolute())
+        except OSError as exc:
+            if not isinstance(exc, PermissionError) and getattr(exc, "winerror", None) != 448:
+                raise
+        exe = shutil.which(name)
         if not exe and os.name == "nt":
             # npm's .cmd wrapper reinterprets metacharacters and newlines.
             shim = shutil.which("codex.cmd")

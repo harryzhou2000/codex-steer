@@ -101,6 +101,8 @@ Run the new package’s `install --skill` to upgrade. The installer backs up cha
 
 ### Local data and access
 
+Windows OpenSSH can report WinError 448 when the managed daemon’s `current` junction is inaccessible under the SSH login. Starting with 0.2.2, automatic discovery then checks PATH and the native executable bundled with npm. An explicit `--codex-bin` still takes precedence. Test `doctor --json` from the same SSH login as your client. No junction permissions or trust records need to change.
+
 Anyone who can write this user's steering database can supply instructions to trusted sessions. Keep the Codex home private. The default store is `$CODEX_HOME/steer/steer.sqlite`. Set `CODEX_STEER_DIR` consistently in both processes to move it. The last 500 events are retained. Message rows, including text, are retained for inspection. Avoid secrets in prompts. Native queue text is also visible to local processes allowed to inspect command lines. No additional network service is required.
 
 ## Develop and test
